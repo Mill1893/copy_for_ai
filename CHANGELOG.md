@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2024-12-29
+
+### Added
+- **Format selector**: Choose between TOON, Markdown, or Plaintext output formats
+- **TOON format** (default): Token-efficient format optimized for LLM consumption
+  - Based on [TOON specification](https://github.com/toon-format/toon)
+  - Reduces token usage compared to Markdown
+- **Markdown format**: Rich formatting with headers and code blocks
+- **Plaintext format**: Simple text output for maximum compatibility
+- Format preference persisted in localStorage
+
+### Changed
+- Default output format changed from Markdown to TOON
+- Refactored JavaScript to use structured error data extraction
+
 ## [0.1.4] - 2024-12-29
 
 ### Added

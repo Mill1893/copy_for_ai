@@ -61,7 +61,7 @@ RSpec.describe CopyForAi::Middleware do
       it "includes the JavaScript for copying" do
         _status, _headers, response = middleware.call(env)
         expect(response.first).to include("navigator.clipboard")
-        expect(response.first).to include("extractErrorAsMarkdown")
+        expect(response.first).to include("extractErrorData")
       end
 
       it "includes the CSS styles" do

@@ -4,6 +4,9 @@ module CopyForAi
   class ContentInjector
     BUTTON_AND_SCRIPT = <<~HTML
       <style>
+        .copy-for-ai-container {
+          display: inline;
+        }
         .copy-for-ai-btn {
           background: none;
           color: #CC0000;
@@ -22,35 +25,97 @@ module CopyForAi
         .copy-for-ai-btn.copied {
           color: #00AA00;
         }
+        .copy-for-ai-format-select {
+          background: #333;
+          color: #CC0000;
+          border: 1px solid #555;
+          border-radius: 3px;
+          padding: 1px 4px;
+          font-size: 11px;
+          font-family: inherit;
+          cursor: pointer;
+          margin-left: 4px;
+          vertical-align: baseline;
+        }
+        .copy-for-ai-format-select:hover {
+          border-color: #CC0000;
+        }
+        .copy-for-ai-format-select:focus {
+          outline: none;
+          border-color: #CC0000;
+        }
         .copy-for-ai-floating {
           position: fixed;
           top: 10px;
           right: 10px;
           z-index: 99999;
-          background: #CC0000;
-          color: #fff;
-          padding: 8px 16px;
-          font-size: 14px;
+          background: #222;
+          padding: 8px 12px;
           border-radius: 4px;
           box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        }
+        .copy-for-ai-floating .copy-for-ai-btn {
+          background: #CC0000;
+          color: #fff;
+          padding: 4px 12px;
+          border-radius: 3px;
           text-decoration: none;
         }
-        .copy-for-ai-floating:hover {
+        .copy-for-ai-floating .copy-for-ai-btn:hover {
           background: #990000;
-        }
-        .copy-for-ai-floating.copied {
-          background: #00AA00;
           color: #fff;
+        }
+        .copy-for-ai-floating .copy-for-ai-btn.copied {
+          background: #00AA00;
+        }
+        .copy-for-ai-floating .copy-for-ai-format-select {
+          background: #444;
+          margin-left: 8px;
         }
       </style>
       <script>
         (function() {
+          var currentFormat = localStorage.getItem('copyForAiFormat') || 'toon';
+
           function initCopyForAi() {
+            // Create container
+            var container = document.createElement('span');
+            container.className = 'copy-for-ai-container';
+
             // Create the button
             var btn = document.createElement('button');
             btn.className = 'copy-for-ai-btn';
             btn.textContent = 'Copy for AI';
-            btn.title = 'Copy error details as Markdown for AI agents';
+            btn.title = 'Copy error details for AI agents';
+
+            // Create format selector
+            var select = document.createElement('select');
+            select.className = 'copy-for-ai-format-select';
+            select.title = 'Select output format';
+
+            var formats = [
+              { value: 'toon', label: 'TOON' },
+              { value: 'markdown', label: 'MD' },
+              { value: 'plaintext', label: 'TXT' }
+            ];
+
+            formats.forEach(function(fmt) {
+              var option = document.createElement('option');
+              option.value = fmt.value;
+              option.textContent = fmt.label;
+              if (fmt.value === currentFormat) {
+                option.selected = true;
+              }
+              select.appendChild(option);
+            });
+
+            select.addEventListener('change', function() {
+              currentFormat = select.value;
+              localStorage.setItem('copyForAiFormat', currentFormat);
+            });
+
+            container.appendChild(btn);
+            container.appendChild(select);
 
             var inserted = false;
 
@@ -67,10 +132,9 @@ module CopyForAi
             }
 
             if (lastTraceLink) {
-              // Insert right after the last trace link as a sibling
               var separator = document.createTextNode(' | ');
               lastTraceLink.parentNode.insertBefore(separator, lastTraceLink.nextSibling);
-              lastTraceLink.parentNode.insertBefore(btn, separator.nextSibling);
+              lastTraceLink.parentNode.insertBefore(container, separator.nextSibling);
               inserted = true;
             }
 
@@ -78,13 +142,12 @@ module CopyForAi
             if (!inserted) {
               var allText = document.body.innerText;
               if (allText.includes('Rails.root:')) {
-                // Find the element containing Rails.root
                 var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
                 while (walker.nextNode()) {
                   if (walker.currentNode.textContent.includes('Rails.root:')) {
                     var parent = walker.currentNode.parentElement;
                     if (parent) {
-                      parent.parentElement.insertBefore(btn, parent.nextSibling);
+                      parent.parentElement.insertBefore(container, parent.nextSibling);
                       inserted = true;
                       break;
                     }
@@ -93,110 +156,233 @@ module CopyForAi
               }
             }
 
-            // Strategy 3: Insert after h1 or h2
+            // Strategy 3: Insert after h2
             if (!inserted) {
               var h2 = document.querySelector('h2');
               if (h2 && h2.parentElement) {
-                h2.parentElement.insertBefore(btn, h2.nextSibling);
+                h2.parentElement.insertBefore(container, h2.nextSibling);
                 inserted = true;
               }
             }
 
-            // Strategy 4: Floating button as fallback
+            // Strategy 4: Floating container as fallback
             if (!inserted) {
-              btn.classList.add('copy-for-ai-floating');
-              document.body.appendChild(btn);
+              container.classList.add('copy-for-ai-floating');
+              document.body.appendChild(container);
             }
 
             btn.addEventListener('click', function(e) {
               e.preventDefault();
-              var markdown = extractErrorAsMarkdown();
-              copyToClipboard(markdown, btn);
+              var errorData = extractErrorData();
+              var output;
+
+              switch (currentFormat) {
+                case 'toon':
+                  output = formatAsToon(errorData);
+                  break;
+                case 'markdown':
+                  output = formatAsMarkdown(errorData);
+                  break;
+                case 'plaintext':
+                  output = formatAsPlaintext(errorData);
+                  break;
+                default:
+                  output = formatAsToon(errorData);
+              }
+
+              copyToClipboard(output, btn);
             });
           }
 
-          function extractErrorAsMarkdown() {
-            var lines = [];
+          function extractErrorData() {
+            var data = {
+              errorType: '',
+              errorMessage: '',
+              railsRoot: '',
+              source: null,
+              traces: { application: null, framework: null, full: null },
+              routes: null
+            };
 
             // Extract error type from h1
             var h1 = document.querySelector('h1');
-            var errorType = h1 ? h1.textContent.trim() : 'Unknown Error';
+            data.errorType = h1 ? h1.textContent.trim() : 'Unknown Error';
 
             // Extract error message from h2
             var h2 = document.querySelector('h2');
-            var errorMessage = h2 ? h2.textContent.trim() : '';
-
-            lines.push('# Rails Error: ' + errorType);
-            lines.push('');
-            if (errorMessage) {
-              lines.push('## Error Message');
-              lines.push('');
-              lines.push(errorMessage);
-              lines.push('');
-            }
+            data.errorMessage = h2 ? h2.textContent.trim() : '';
 
             // Extract Rails.root info
             var bodyText = document.body.innerText;
             var railsRootMatch = bodyText.match(/Rails\\.root:\\s*([^\\n]+)/);
             if (railsRootMatch) {
-              lines.push('**Rails.root:** `' + railsRootMatch[1].trim() + '`');
+              data.railsRoot = railsRootMatch[1].trim();
+            }
+
+            // Extract source code
+            data.source = extractSourceCode();
+
+            // Extract traces
+            data.traces = extractAllTraces();
+
+            // Extract routes
+            data.routes = extractRoutes();
+
+            return data;
+          }
+
+          // ===== TOON FORMAT =====
+          function formatAsToon(data) {
+            var lines = [];
+
+            // Error info as simple key-value pairs
+            lines.push('error_type: ' + data.errorType);
+            if (data.errorMessage) {
+              lines.push('error_message: ' + escapeForToon(data.errorMessage));
+            }
+            if (data.railsRoot) {
+              lines.push('rails_root: ' + data.railsRoot);
+            }
+
+            // Source code
+            if (data.source) {
+              lines.push('');
+              lines.push('source:');
+              if (data.source.file) {
+                lines.push('  file: ' + data.source.file);
+              }
+              if (data.source.line) {
+                lines.push('  line: ' + data.source.line);
+              }
+              if (data.source.code) {
+                lines.push('  code: |');
+                data.source.code.split('\\n').forEach(function(codeLine) {
+                  lines.push('    ' + codeLine);
+                });
+              }
+            }
+
+            // Traces - use compact array notation
+            if (data.traces.application) {
+              lines.push('');
+              lines.push('application_trace:');
+              formatTraceForToon(data.traces.application).forEach(function(t) {
+                lines.push('  ' + t);
+              });
+            }
+            if (data.traces.framework) {
+              lines.push('');
+              lines.push('framework_trace:');
+              formatTraceForToon(data.traces.framework).forEach(function(t) {
+                lines.push('  ' + t);
+              });
+            }
+            if (data.traces.full) {
+              lines.push('');
+              lines.push('full_trace:');
+              formatTraceForToon(data.traces.full).forEach(function(t) {
+                lines.push('  ' + t);
+              });
+            }
+
+            // Routes
+            if (data.routes) {
+              lines.push('');
+              lines.push('available_routes:');
+              data.routes.split('\\n').slice(0, 15).forEach(function(route) {
+                lines.push('  ' + route.trim());
+              });
+            }
+
+            return lines.join('\\n');
+          }
+
+          function formatTraceForToon(trace) {
+            if (!trace) return [];
+            return trace.split('\\n').slice(0, 25).map(function(line) {
+              return line.trim();
+            }).filter(function(line) {
+              return line.length > 0;
+            });
+          }
+
+          function escapeForToon(str) {
+            // If string contains special chars, wrap in quotes
+            if (str.includes('\\n') || str.includes(':') || str.includes('"')) {
+              return '"' + str.replace(/"/g, '\\\\"').replace(/\\n/g, ' ') + '"';
+            }
+            return str;
+          }
+
+          // ===== MARKDOWN FORMAT =====
+          function formatAsMarkdown(data) {
+            var lines = [];
+
+            lines.push('# Rails Error: ' + data.errorType);
+            lines.push('');
+
+            if (data.errorMessage) {
+              lines.push('## Error Message');
+              lines.push('');
+              lines.push(data.errorMessage);
               lines.push('');
             }
 
-            // Extract source code sections
-            var sourceInfo = extractSourceCode();
-            if (sourceInfo) {
+            if (data.railsRoot) {
+              lines.push('**Rails.root:** `' + data.railsRoot + '`');
+              lines.push('');
+            }
+
+            if (data.source) {
               lines.push('## Source Code');
               lines.push('');
-              if (sourceInfo.file) {
-                lines.push('**File:** `' + sourceInfo.file + '`');
+              if (data.source.file) {
+                lines.push('**File:** `' + data.source.file + '`');
               }
-              if (sourceInfo.line) {
-                lines.push('**Line:** ' + sourceInfo.line);
+              if (data.source.line) {
+                lines.push('**Line:** ' + data.source.line);
               }
               lines.push('');
-              if (sourceInfo.code) {
+              if (data.source.code) {
                 lines.push('```ruby');
-                lines.push(sourceInfo.code);
+                lines.push(data.source.code);
                 lines.push('```');
                 lines.push('');
               }
             }
 
-            // Extract traces
-            var traces = extractAllTraces();
-            if (traces.application) {
+            if (data.traces.application) {
               lines.push('## Application Trace');
               lines.push('');
               lines.push('```');
-              lines.push(traces.application);
-              lines.push('```');
-              lines.push('');
-            }
-            if (traces.framework) {
-              lines.push('## Framework Trace');
-              lines.push('');
-              lines.push('```');
-              lines.push(traces.framework);
-              lines.push('```');
-              lines.push('');
-            }
-            if (traces.full) {
-              lines.push('## Full Trace');
-              lines.push('');
-              lines.push('```');
-              lines.push(traces.full);
+              lines.push(data.traces.application);
               lines.push('```');
               lines.push('');
             }
 
-            // Extract Routes section if present (for routing errors)
-            var routesSection = extractRoutes();
-            if (routesSection) {
+            if (data.traces.framework) {
+              lines.push('## Framework Trace');
+              lines.push('');
+              lines.push('```');
+              lines.push(data.traces.framework);
+              lines.push('```');
+              lines.push('');
+            }
+
+            if (data.traces.full) {
+              lines.push('## Full Trace');
+              lines.push('');
+              lines.push('```');
+              lines.push(data.traces.full);
+              lines.push('```');
+              lines.push('');
+            }
+
+            if (data.routes) {
               lines.push('## Available Routes');
               lines.push('');
               lines.push('```');
-              lines.push(routesSection);
+              lines.push(data.routes);
               lines.push('```');
               lines.push('');
             }
@@ -204,19 +390,82 @@ module CopyForAi
             return lines.join('\\n');
           }
 
+          // ===== PLAINTEXT FORMAT =====
+          function formatAsPlaintext(data) {
+            var lines = [];
+
+            lines.push('RAILS ERROR: ' + data.errorType);
+            lines.push('='.repeat(50));
+            lines.push('');
+
+            if (data.errorMessage) {
+              lines.push('ERROR MESSAGE:');
+              lines.push(data.errorMessage);
+              lines.push('');
+            }
+
+            if (data.railsRoot) {
+              lines.push('RAILS ROOT: ' + data.railsRoot);
+              lines.push('');
+            }
+
+            if (data.source) {
+              lines.push('SOURCE CODE:');
+              if (data.source.file) {
+                lines.push('File: ' + data.source.file);
+              }
+              if (data.source.line) {
+                lines.push('Line: ' + data.source.line);
+              }
+              if (data.source.code) {
+                lines.push('');
+                lines.push(data.source.code);
+              }
+              lines.push('');
+            }
+
+            if (data.traces.application) {
+              lines.push('APPLICATION TRACE:');
+              lines.push('-'.repeat(30));
+              lines.push(data.traces.application);
+              lines.push('');
+            }
+
+            if (data.traces.framework) {
+              lines.push('FRAMEWORK TRACE:');
+              lines.push('-'.repeat(30));
+              lines.push(data.traces.framework);
+              lines.push('');
+            }
+
+            if (data.traces.full) {
+              lines.push('FULL TRACE:');
+              lines.push('-'.repeat(30));
+              lines.push(data.traces.full);
+              lines.push('');
+            }
+
+            if (data.routes) {
+              lines.push('AVAILABLE ROUTES:');
+              lines.push('-'.repeat(30));
+              lines.push(data.routes);
+              lines.push('');
+            }
+
+            return lines.join('\\n');
+          }
+
+          // ===== HELPER FUNCTIONS =====
           function extractSourceCode() {
             var result = {};
 
-            // Look for source extract divs
             var sourceExtracts = document.querySelectorAll('[id*="source"], [class*="source"], .extract');
             for (var i = 0; i < sourceExtracts.length; i++) {
               var section = sourceExtracts[i];
 
-              // Look for file info
-              var headerText = '';
               var headers = section.querySelectorAll('h4, h5, .info, [class*="file"]');
               if (headers.length > 0) {
-                headerText = headers[0].textContent.trim();
+                var headerText = headers[0].textContent.trim();
                 var match = headerText.match(/([^:]+\\.rb):?(\\d+)?/);
                 if (match) {
                   result.file = match[1].trim();
@@ -224,7 +473,6 @@ module CopyForAi
                 }
               }
 
-              // Look for code
               var code = section.querySelector('pre, code, .code');
               if (code) {
                 result.code = code.textContent.trim();
@@ -242,7 +490,6 @@ module CopyForAi
               full: null
             };
 
-            // Look for trace divs by ID
             var appTrace = document.querySelector('#Application-Trace, #application-trace, [id*="Application"][id*="Trace"]');
             var frameworkTrace = document.querySelector('#Framework-Trace, #framework-trace, [id*="Framework"][id*="Trace"]');
             var fullTrace = document.querySelector('#Full-Trace, #full-trace, [id*="Full"][id*="Trace"]');
@@ -260,13 +507,11 @@ module CopyForAi
               if (pre) traces.full = pre.textContent.trim();
             }
 
-            // Fallback: look for any trace-related content
             if (!traces.application && !traces.framework && !traces.full) {
               var allPres = document.querySelectorAll('pre');
               for (var i = 0; i < allPres.length; i++) {
                 var pre = allPres[i];
                 var text = pre.textContent;
-                // Check if it looks like a stack trace
                 if (text.includes(':in `') || text.includes('.rb:')) {
                   if (!traces.full) {
                     traces.full = text.trim();
@@ -279,7 +524,6 @@ module CopyForAi
           }
 
           function extractRoutes() {
-            // For routing errors, extract available routes
             var routesTable = document.querySelector('table');
             if (routesTable) {
               var rows = routesTable.querySelectorAll('tr');
@@ -295,7 +539,7 @@ module CopyForAi
                     );
                   }
                 });
-                if (routeLines.length > 1) { // More than just header
+                if (routeLines.length > 1) {
                   return routeLines.slice(0, 20).join('\\n') + (rows.length > 20 ? '\\n... and more' : '');
                 }
               }

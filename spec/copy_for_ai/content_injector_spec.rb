@@ -22,7 +22,6 @@ RSpec.describe CopyForAi::ContentInjector do
         expect(result).to include("</style>")
         expect(result).to include("</script>")
         expect(result).to include("</body>")
-        # The injected content should come before </body>
         expect(result.index("copy-for-ai-btn")).to be < result.index("</body>")
       end
 
@@ -37,13 +36,6 @@ RSpec.describe CopyForAi::ContentInjector do
         result = described_class.inject(html)
         expect(result).to include("initCopyForAi")
         expect(result).to include("DOMContentLoaded")
-      end
-
-      it "includes markdown extraction functions" do
-        result = described_class.inject(html)
-        expect(result).to include("extractErrorAsMarkdown")
-        expect(result).to include("extractSourceCode")
-        expect(result).to include("extractAllTraces")
       end
 
       it "includes clipboard functionality" do
@@ -76,6 +68,79 @@ RSpec.describe CopyForAi::ContentInjector do
         result = described_class.inject(html)
         expect(result).to include(".copy-for-ai-floating")
         expect(result).to include("position: fixed")
+      end
+    end
+
+    context "format selector" do
+      let(:html) { "<body></body>" }
+
+      it "includes format selector CSS class" do
+        result = described_class.inject(html)
+        expect(result).to include("copy-for-ai-format-select")
+      end
+
+      it "creates format selector dynamically" do
+        result = described_class.inject(html)
+        expect(result).to include("createElement('select')")
+      end
+
+      it "includes TOON format option" do
+        result = described_class.inject(html)
+        expect(result).to include("value: 'toon'")
+        expect(result).to include("label: 'TOON'")
+      end
+
+      it "includes Markdown format option" do
+        result = described_class.inject(html)
+        expect(result).to include("value: 'markdown'")
+        expect(result).to include("label: 'MD'")
+      end
+
+      it "includes Plaintext format option" do
+        result = described_class.inject(html)
+        expect(result).to include("value: 'plaintext'")
+        expect(result).to include("label: 'TXT'")
+      end
+
+      it "sets TOON as default format" do
+        result = described_class.inject(html)
+        expect(result).to include("|| 'toon'")
+      end
+
+      it "persists format selection to localStorage" do
+        result = described_class.inject(html)
+        expect(result).to include("localStorage.setItem('copyForAiFormat'")
+      end
+    end
+
+    context "output formatters" do
+      let(:html) { "<body></body>" }
+
+      it "includes TOON formatter" do
+        result = described_class.inject(html)
+        expect(result).to include("formatAsToon")
+        expect(result).to include("error_type:")
+      end
+
+      it "includes Markdown formatter" do
+        result = described_class.inject(html)
+        expect(result).to include("formatAsMarkdown")
+        expect(result).to include("# Rails Error:")
+      end
+
+      it "includes Plaintext formatter" do
+        result = described_class.inject(html)
+        expect(result).to include("formatAsPlaintext")
+        expect(result).to include("RAILS ERROR:")
+      end
+
+      it "extracts error data into structured object" do
+        result = described_class.inject(html)
+        expect(result).to include("extractErrorData")
+        expect(result).to include("errorType")
+        expect(result).to include("errorMessage")
+        expect(result).to include("railsRoot")
+        expect(result).to include("traces")
       end
     end
   end
